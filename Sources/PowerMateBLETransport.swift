@@ -35,7 +35,7 @@ class PowerMateBLETransport: NSObject, PowerMateTransport {
     /// Knob turns still to be logged on this connection: a sample, so an
     /// issue report shows the decoding without the log filling with turns.
     private var turnsLeftToLog = 0
-    private let turnsLoggedPerConnection = 20
+    private let turnsLoggedPerConnection: Int
 
     // Reconnection
     private var shouldScan: Bool = false
@@ -71,7 +71,8 @@ class PowerMateBLETransport: NSObject, PowerMateTransport {
                                   batteryPercent: lastBatteryLevel.map { Int($0) })
     }
 
-    override init() {
+    init(traceTurns: Bool = false) {
+        turnsLoggedPerConnection = traceTurns ? 200 : 20
         super.init()
     }
 

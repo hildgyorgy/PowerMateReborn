@@ -17,11 +17,15 @@ class PowerMateUSBTransport: PowerMateTransport {
     private var lastButtonState: Bool = false
     private var inputReportBuffer: UnsafeMutablePointer<UInt8>?
     private var openOptions = IOOptionBits(kIOHIDOptionsTypeSeizeDevice)
+    private let traceReports: Bool
+    private var reportsLeftToTrace = 0
 
     // LED state
     private(set) var ledBrightness: UInt8 = 0
 
-    init() {}
+    init(traceReports: Bool = false) {
+        self.traceReports = traceReports
+    }
 
     func start() {
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -128,10 +132,23 @@ class PowerMateUSBTransport: PowerMateTransport {
 
     private func onDeviceMatched(_ hidDevice: IOHIDDevice) {
         device = hidDevice
+        reportsLeftToTrace = traceReports ? 200 : 0
 
         let inputCallback: IOHIDReportCallback = { context, result, sender, type, reportID, report, reportLength in
             guard let context = context else { return }
             let self_ = Unmanaged<PowerMateUSBTransport>.fromOpaque(context).takeUnretainedValue()
+            if self_.reportsLeftToTrace > 0 {
+                self_.reportsLeftToTrace -= 1
+                let bytes = UnsafeBufferPointer(start: report, count: reportLength)
+                let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+                let decoded = reportLength >= 2
+                    ? "button=\(report[0] & 1) delta=\(Int8(bitPattern: report[1]))"
+                    : "short report"
+                NSLog("Trace: USB report id=%u result=0x%08x bytes=%@ %@", reportID, result, hex, decoded)
+                if self_.reportsLeftToTrace == 0 {
+                    NSLog("Trace: USB report limit reached for this connection")
+                }
+            }
             self_.onInputReport(report: report, length: reportLength)
         }
 

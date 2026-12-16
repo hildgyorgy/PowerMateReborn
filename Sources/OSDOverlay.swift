@@ -22,13 +22,13 @@ class OSDOverlay {
     /// Show the OSD for volume level
     func showVolume(level: Float, muted: Bool) {
         let iconName = muted ? "speaker.slash.fill" : volumeIcon(for: level)
-        show(iconName: iconName, level: muted ? 0 : level, segments: 16)
+        show(iconName: iconName, level: muted ? 0 : level, partialSegments: true)
     }
 
     /// Show the OSD for brightness level
     func showBrightness(level: Float) {
         let iconName = level < 0.01 ? "sun.min" : "sun.max.fill"
-        show(iconName: iconName, level: level, segments: 16)
+        show(iconName: iconName, level: level, partialSegments: false)
     }
 
     /// Immediately hide the OSD
@@ -59,7 +59,7 @@ class OSDOverlay {
         return "speaker.wave.3.fill"
     }
 
-    private func show(iconName: String, level: Float, segments: Int) {
+    private func show(iconName: String, level: Float, partialSegments: Bool) {
         ensureWindow()
         guard let win = window, let iconView = iconView, let barView = barView else { return }
 
@@ -76,9 +76,9 @@ class OSDOverlay {
         }
 
         // Update level bar
-        if barView.level != level || barView.segmentCount != segments {
+        if barView.level != level || barView.partialSegments != partialSegments {
             barView.level = level
-            barView.segmentCount = segments
+            barView.partialSegments = partialSegments
             barView.needsDisplay = true
         }
 
@@ -177,25 +177,32 @@ private class OSDBackgroundView: NSView {
 /// Segmented level bar (like the native macOS OSD).
 private class LevelBarView: NSView {
     var level: Float = 0.5
-    var segmentCount: Int = 16
+    var partialSegments = false
 
     override func draw(_ dirtyRect: NSRect) {
+        let segmentCount = 16
         let gap: CGFloat = 2
         let totalGaps = CGFloat(segmentCount - 1) * gap
         let segWidth = (bounds.width - totalGaps) / CGFloat(segmentCount)
-        let filledCount = Int(Float(segmentCount) * max(0, min(1, level)) + 0.5)
+        let amount = CGFloat(segmentCount) * CGFloat(max(0, min(1, level)))
+        let filled = partialSegments ? amount : amount.rounded()
 
         for i in 0..<segmentCount {
             let x = CGFloat(i) * (segWidth + gap)
             let rect = NSRect(x: x, y: 0, width: segWidth, height: bounds.height)
             let path = NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5)
 
-            if i < filledCount {
-                NSColor.white.setFill()
-            } else {
-                NSColor.white.withAlphaComponent(0.2).setFill()
-            }
+            let fraction = min(1, filled - CGFloat(i))
+            NSColor.white.withAlphaComponent(fraction == 1 ? 1 : 0.2).setFill()
             path.fill()
+
+            if fraction > 0 && fraction < 1 {
+                NSGraphicsContext.saveGraphicsState()
+                path.addClip()
+                NSColor.white.setFill()
+                NSBezierPath.fill(NSRect(x: rect.minX, y: rect.minY, width: segWidth * fraction, height: rect.height))
+                NSGraphicsContext.restoreGraphicsState()
+            }
         }
     }
 }

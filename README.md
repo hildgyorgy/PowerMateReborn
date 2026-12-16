@@ -112,6 +112,26 @@ swift test
 
 Requires Xcode 15+ and macOS 13+ SDK.
 
+### Trace knob events
+
+Quit any running copy of PowerMateReborn before starting the diagnostic build.
+
+```bash
+swift build
+bin_dir="$(swift build --show-bin-path)"
+DYLD_FRAMEWORK_PATH="$bin_dir" "$bin_dir/PowerMateDriver" --trace-knob
+```
+
+In Volume mode, leave the knob idle for a few seconds, then turn it slowly in
+both directions and repeat with a short, fast turn. In **Settings → Audio**,
+try **Volume Sensitivity** at the new 1% default and at 3%, the original default.
+The local log at
+`~/Library/Application Support/PowerMateReborn/PowerMateReborn.log` records
+the raw USB reports or Bluetooth events, the requested volume changes and the
+volume read back by the app. Each USB connection records its first 200 reports,
+each Bluetooth connection its first 200 turns, and each launch its first 200
+Volume-mode turns. Press Control-C to end the run.
+
 ## Research & Documentation
 
 Extensive research on modern macOS hardware control limitations and workarounds:

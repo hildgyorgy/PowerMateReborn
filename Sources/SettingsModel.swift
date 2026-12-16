@@ -23,6 +23,7 @@ final class SettingsModel: ObservableObject {
     @Published var activeDeviceID: AudioDeviceID = 0
     @Published var activeDeviceName: String = ""
     @Published var volumeMethod: VolumeControlMethod = .none
+    @Published var volumeStepSize = AppDelegate.defaultVolumeStepSize
     @Published var volumeSnapValue: Float = 0.20
 
     // Displays
@@ -56,6 +57,7 @@ final class SettingsModel: ObservableObject {
         activeDeviceID = app.volumeController.activeDeviceID
         activeDeviceName = app.volumeController.activeDeviceName
         volumeMethod = app.volumeController.volumeMethod
+        volumeStepSize = app.volumeStepSize
         volumeSnapValue = app.volumeSnapValue
 
         ddcEnabled = app.brightnessController.ddcController.isEnabled
@@ -82,6 +84,10 @@ final class SettingsModel: ObservableObject {
 
     func setStepSize(_ value: Float) {
         AppDelegate.shared?.setStepSize(value)
+    }
+
+    func setVolumeStepSize(_ value: Float) {
+        AppDelegate.shared?.setVolumeStepSize(value)
     }
 
     func setVolumeSnap(_ value: Float) {

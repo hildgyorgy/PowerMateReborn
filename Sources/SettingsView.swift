@@ -197,6 +197,21 @@ private struct AudioSettingsSection: View {
                 .frame(maxWidth: 220)
             }
             Divider().padding(.vertical, 12)
+            SettingRow(icon: "dial.min", title: "Volume Sensitivity",
+                       help: "How much the volume changes per rotation tick.") {
+                Picker("Volume Sensitivity", selection: Binding(
+                    get: { model.volumeStepSize },
+                    set: { model.setVolumeStepSize($0) }
+                )) {
+                    ForEach([1, 2, 3, 5, 8], id: \.self) { percent in
+                        Text("\(percent)%").tag(Float(percent) / 100)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 260)
+            }
+            Divider().padding(.vertical, 12)
             Text("Double-Tap Actions").font(.headline).padding(.bottom, 8)
             SettingRow(icon: "speaker.wave.2", title: "Volume Tap Level",
                        help: "Volume the knob jumps to on a double tap.") {
@@ -241,7 +256,7 @@ private struct KnobSettingsSection: View {
         SettingsForm {
             Text("Knob").font(.title2).bold().padding(.bottom, 4)
             SettingRow(icon: "dial.min", title: "Sensitivity",
-                       help: "How much volume/brightness changes per rotation tick.") {
+                       help: "How much brightness and other knob-controlled values change per rotation tick. Volume sensitivity is in Audio.") {
                 Picker("", selection: Binding(
                     get: { nearestSnap(model.stepSize, Self.sensitivityChoices.map { $0.value }) },
                     set: { model.setStepSize($0) }

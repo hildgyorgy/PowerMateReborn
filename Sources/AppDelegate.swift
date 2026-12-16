@@ -42,6 +42,8 @@ enum LEDMode: Equatable {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeChangeDelegate, SPUUpdaterDelegate {
+    private let traceKnob = CommandLine.arguments.contains("--trace-knob")
+    private var volumeTurnsLeftToTrace = 200
     static private(set) var shared: AppDelegate!
 
     private var statusItem: NSStatusItem!
@@ -58,6 +60,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     private(set) var enabledModes: [KnobMode] = [.volume, .brightness]
 
     // Settings
+    static let defaultVolumeStepSize: Float = 0.01
+    private(set) var volumeStepSize = defaultVolumeStepSize
     private(set) var stepSize: Float = 0.03  // 3% per rotation tick
     private(set) var ledFollowsLevel: Bool = true
 
@@ -89,6 +93,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
               Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
               Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-",
               ProcessInfo.processInfo.operatingSystemVersionString)
+        if traceKnob {
+            NSLog("Trace: enabled; record a short sequence of idle, slow turns and fast turns")
+        }
 
         // Only initialize Sparkle when running inside a proper .app bundle AND
         // the update feed is fully configured. Starting the updater with a
@@ -103,8 +110,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
         loadSettings()
         setupMenuBar()
         volumeController.delegate = self
-        let usbTransport = PowerMateUSBTransport()
-        let bleTransport = PowerMateBLETransport()
+        let usbTransport = PowerMateUSBTransport(traceReports: traceKnob)
+        let bleTransport = PowerMateBLETransport(traceTurns: traceKnob)
         powerMate.addTransport(usbTransport)
         powerMate.addTransport(bleTransport)
         powerMate.delegate = self
@@ -439,6 +446,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     func setStepSize(_ value: Float) {
         guard value != stepSize else { return }
         stepSize = value
+        saveSettings()
+        SettingsModel.shared.refresh()
+    }
+
+    func setVolumeStepSize(_ value: Float) {
+        guard value != volumeStepSize else { return }
+        volumeStepSize = value
         saveSettings()
         SettingsModel.shared.refresh()
     }
@@ -894,13 +908,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
 
     // MARK: - Menu Helpers
 
-    private func updateMenuLevels() {
+    private func updateMenuLevels(volume: Float? = nil) {
         guard let menu = statusItem.menu else { return }
         
         if let volItem = menu.item(withTag: 100) {
             volItem.attributedTitle = attributedLevelTitle(
                 "Volume",
-                level: volumeController.getVolume(),
+                level: volume ?? volumeController.getVolume(),
                 isVirtual: volumeController.isSoftwareVolume,
                 isAvailable: true
             )
@@ -938,13 +952,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
 
     // MARK: - LED Helpers
 
-    private func updateLEDForLevel() {
+    private func updateLEDForLevel(volume: Float? = nil) {
         guard ledFollowsLevel else { return }
 
         var level: Float = 0
         switch currentMode {
         case .volume:
-            level = volumeController.isMuted() ? 0 : volumeController.getVolume()
+            level = volume ?? (volumeController.isMuted() ? 0 : volumeController.getVolume())
         case .brightness:
             level = brightnessController.getCurrentBrightness()
         case .midi:
@@ -974,18 +988,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     }
 
     func powerMateDidRotate(delta: Int) {
-        let adjustment = Float(delta) * stepSize
-
         switch currentMode {
         case .volume:
+            let adjustment = Float(delta) * volumeStepSize
             volumeController.adjustVolume(by: adjustment)
-            osd.showVolume(level: volumeController.getVolume(), muted: volumeController.isMuted())
+            let level = volumeController.getVolume()
+            let muted = volumeController.isMuted()
+            if traceKnob, volumeTurnsLeftToTrace > 0 {
+                volumeTurnsLeftToTrace -= 1
+                NSLog("Trace: Volume delta=%+d requestedChange=%+.2f%% readback=%.2f%% muted=%d method=%@",
+                      delta, adjustment * 100, level * 100, muted, volumeController.volumeMethod.rawValue)
+            }
+            osd.showVolume(level: level, muted: muted)
+            updateLEDForLevel(volume: muted ? 0 : level)
+            updateMenuLevels(volume: level)
+            return
         case .brightness:
             brightnessController.updateTargetDisplay()
-            brightnessController.adjustBrightness(by: adjustment)
+            brightnessController.adjustBrightness(by: Float(delta) * stepSize)
             osd.showBrightness(level: brightnessController.getCurrentBrightness())
         case .midi:
-            midiController.adjustCC(by: adjustment)
+            midiController.adjustCC(by: Float(delta) * stepSize)
         case .custom:
             customEngine.handleRotation(delta: delta, stepSize: stepSize)
         }
@@ -1069,8 +1092,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
 
     func volumeDidChange(volume: Float, muted: Bool) {
         // External volume change (keyboard, Control Center, another app)
-        updateLEDForLevel()
-        updateMenuLevels()
+        updateLEDForLevel(volume: muted ? 0 : volume)
+        updateMenuLevels(volume: volume)
         SettingsModel.shared.refresh()
     }
 
@@ -1108,6 +1131,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
         if d.object(forKey: "powermate.stepSize") != nil {
             stepSize = d.float(forKey: "powermate.stepSize")
         }
+        let savedVolumeStep = d.float(forKey: "powermate.volume.stepSize")
+        if (0.01...0.08).contains(savedVolumeStep) {
+            volumeStepSize = savedVolumeStep
+        }
         if d.object(forKey: "powermate.ledFollowsLevel") != nil {
             ledFollowsLevel = d.bool(forKey: "powermate.ledFollowsLevel")
         }
@@ -1142,7 +1169,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
         }
         // Sync launch-at-login with actual SMAppService status
         launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        NSLog("Settings: mode=%@ step=%.0f%% led=%d login=%d ddc=%d midi=CC%d/ch%d", currentMode.rawValue, stepSize * 100, ledFollowsLevel, launchAtLogin, brightnessController.ddcController.isEnabled, midiController.ccNumber, midiController.channel + 1)
+        NSLog("Settings: mode=%@ step=%.0f%% volumeStep=%.0f%% led=%d login=%d ddc=%d midi=CC%d/ch%d", currentMode.rawValue, stepSize * 100, volumeStepSize * 100, ledFollowsLevel, launchAtLogin, brightnessController.ddcController.isEnabled, midiController.ccNumber, midiController.channel + 1)
     }
 
     /// Save settings. Also called from the SIGTERM/SIGINT dispatch handler in
@@ -1152,6 +1179,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
         d.set(currentMode.rawValue, forKey: "powermate.currentMode")
         d.set(enabledModes.map { $0.rawValue }, forKey: "powermate.enabledModes")
         d.set(stepSize, forKey: "powermate.stepSize")
+        d.set(volumeStepSize, forKey: "powermate.volume.stepSize")
         d.set(ledFollowsLevel, forKey: "powermate.ledFollowsLevel")
         d.set(powerMate.longPressThreshold, forKey: "powermate.longPressThreshold")
         d.set(powerMate.doubleTapInterval, forKey: "powermate.doubleTapInterval")
