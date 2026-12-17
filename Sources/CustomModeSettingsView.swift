@@ -259,12 +259,22 @@ struct ActionConfigRow: View {
                         EmptyView()
 
                     case .scroll:
-                        Picker("Direction", selection: $config.scrollDirection) {
-                            ForEach(ScrollDirection.allCases, id: \.self) { dir in
-                                Text(dir.rawValue.capitalized).tag(dir)
+                        VStack(alignment: .leading) {
+                            Picker("Direction", selection: $config.scrollDirection) {
+                                ForEach(ScrollDirection.allCases, id: \.self) { dir in
+                                    Text(dir.rawValue.capitalized).tag(dir)
+                                }
                             }
+                            .frame(width: 150)
+                            Picker("Scroll Type", selection: Binding(
+                                get: { config.scrollUnit ?? .lines },
+                                set: { config.scrollUnit = $0 }
+                            )) {
+                                Text("Wheel").tag(ScrollUnit.lines)
+                                Text("Smooth").tag(ScrollUnit.pixels)
+                            }
+                            .frame(width: 180)
                         }
-                        .frame(width: 150)
 
                     case .keyboard:
                         HStack {

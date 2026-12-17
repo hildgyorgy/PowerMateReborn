@@ -101,8 +101,14 @@ Enabling this override disables the ability to cycle between modes from the knob
 ```bash
 cd PowerMateDriver
 swift build
-swift run
+bin_dir="$(swift build --show-bin-path)"
+DYLD_FRAMEWORK_PATH="$bin_dir" "$bin_dir/PowerMateDriver"
 ```
+
+Run the development build with `DYLD_FRAMEWORK_PATH` set as above: `swift run`
+may compile successfully but fail at launch because macOS cannot locate the
+Sparkle framework in SwiftPM's build output. Quit any installed copy first so
+the two apps do not compete for the knob.
 
 Run the tests (Bluetooth protocol and gesture handling; no hardware needed):
 

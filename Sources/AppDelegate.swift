@@ -44,6 +44,8 @@ enum LEDMode: Equatable {
 class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeChangeDelegate, SPUUpdaterDelegate {
     private let traceKnob = CommandLine.arguments.contains("--trace-knob")
     private var volumeTurnsLeftToTrace = 200
+    private var pendingVolumeTicks = 0
+    private var volumeFlushTimer: Timer?
     static private(set) var shared: AppDelegate!
 
     private var statusItem: NSStatusItem!
@@ -330,6 +332,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
 
     private func cycleMode() {
         guard enabledModes.count > 1 else { return }
+        flushVolumeTicks()
         if let idx = enabledModes.firstIndex(of: currentMode) {
             let nextIdx = (idx + 1) % enabledModes.count
             currentMode = enabledModes[nextIdx]
@@ -369,6 +372,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     @objc private func switchToMode(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,
               let mode = KnobMode(rawValue: rawValue) else { return }
+        flushVolumeTicks()
         currentMode = mode
         NSLog("Mode switched to: %@", mode.rawValue)
         updateStatusDisplay()
@@ -377,6 +381,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     }
 
     @objc private func toggleMuteClicked() {
+        flushVolumeTicks()
         volumeController.toggleMute()
         updateLEDForLevel()
         refreshMenu()
@@ -392,6 +397,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     // notify SettingsModel so the Settings window re-syncs.
 
     func setModeEnabled(_ mode: KnobMode, _ enabled: Bool) {
+        flushVolumeTicks()
         if enabled {
             if !enabledModes.contains(mode) {
                 enabledModes.append(mode)
@@ -990,18 +996,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
     func powerMateDidRotate(delta: Int) {
         switch currentMode {
         case .volume:
-            let adjustment = Float(delta) * volumeStepSize
-            volumeController.adjustVolume(by: adjustment)
-            let level = volumeController.getVolume()
-            let muted = volumeController.isMuted()
-            if traceKnob, volumeTurnsLeftToTrace > 0 {
-                volumeTurnsLeftToTrace -= 1
-                NSLog("Trace: Volume delta=%+d requestedChange=%+.2f%% readback=%.2f%% muted=%d method=%@",
-                      delta, adjustment * 100, level * 100, muted, volumeController.volumeMethod.rawValue)
+            // USB reports can arrive faster than CoreAudio writes to a USB
+            // display. Keep the HID callback cheap and apply one combined
+            // change per short window so the main queue cannot fall behind.
+            pendingVolumeTicks += delta
+            if volumeFlushTimer == nil {
+                let timer = Timer(timeInterval: 0.025, repeats: false) { [weak self] _ in
+                    self?.flushVolumeTicks()
+                }
+                volumeFlushTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
             }
-            osd.showVolume(level: level, muted: muted)
-            updateLEDForLevel(volume: muted ? 0 : level)
-            updateMenuLevels(volume: level)
             return
         case .brightness:
             brightnessController.updateTargetDisplay()
@@ -1016,7 +1021,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, PowerMateDelegate, VolumeCha
         updateMenuLevels()
     }
 
+    private func flushVolumeTicks() {
+        volumeFlushTimer?.invalidate()
+        volumeFlushTimer = nil
+        let delta = pendingVolumeTicks
+        pendingVolumeTicks = 0
+        guard delta != 0 else { return }
+        let adjustment = Float(delta) * volumeStepSize
+        volumeController.adjustVolume(by: adjustment)
+        let level = volumeController.getVolume()
+        let muted = volumeController.isMuted()
+        if traceKnob, volumeTurnsLeftToTrace > 0 {
+            volumeTurnsLeftToTrace -= 1
+            NSLog("Trace: Volume delta=%+d requestedChange=%+.2f%% readback=%.2f%% muted=%d method=%@",
+                  delta, adjustment * 100, level * 100, muted, volumeController.volumeMethod.rawValue)
+        }
+        osd.showVolume(level: level, muted: muted)
+        updateLEDForLevel(volume: muted ? 0 : level)
+        updateMenuLevels(volume: level)
+    }
+
     func powerMateButtonPressed() {
+        flushVolumeTicks()
         NSLog("Button: single press [%@]", currentMode.rawValue)
         switch currentMode {
         case .volume:

@@ -515,10 +515,7 @@ struct CustomProfilesSection: View {
                         // Custom Mode's scroll/keyboard actions post CGEvents,
                         // which require Accessibility; without it they silently
                         // do nothing on a fresh macOS install.
-                        Label(
-                            "Scroll and keyboard actions need Accessibility permission (System Settings > Privacy & Security > Accessibility).",
-                            systemImage: "exclamationmark.triangle"
-                        )
+                        Label("Scroll and keyboard actions need input control permission in System Settings > Privacy & Security > System & App Protection Override.", systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundColor(.orange)
                         .padding(8)

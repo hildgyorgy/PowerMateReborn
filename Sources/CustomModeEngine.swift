@@ -46,6 +46,10 @@ enum ScrollDirection: String, Codable, CaseIterable {
     case up, down, left, right
 }
 
+enum ScrollUnit: String, Codable, CaseIterable {
+    case lines, pixels
+}
+
 enum MediaCommand: String, Codable, CaseIterable {
     case playPause = "Play/Pause"
     case nextTrack = "Next"
@@ -80,6 +84,7 @@ struct CodableActionConfig: Codable, Equatable {
 
     // Type-specific parameters (only the relevant one is used)
     var scrollDirection: ScrollDirection = .up
+    var scrollUnit: ScrollUnit? = nil
     var mediaCommand: MediaCommand = .playPause
     var keyboardShortcut: KeyboardShortcut = KeyboardShortcut()
     var midiCC: MIDICCConfig = MIDICCConfig()
@@ -136,7 +141,7 @@ class CustomModeEngine: ObservableObject {
     /// (scroll/keyboard CGEvents). Custom Mode silently does nothing without
     /// the Accessibility permission on a fresh macOS install; exposed so the
     /// settings UI can tell the user instead of leaving actions dead.
-    @Published var inputPermissionGranted: Bool = AXIsProcessTrusted()
+    @Published var inputPermissionGranted: Bool = CGPreflightPostEventAccess()
 
     init() {
         loadProfiles()
@@ -258,13 +263,13 @@ class CustomModeEngine: ObservableObject {
     /// Update inputPermissionGranted if the trust state may have changed, and
     /// log once when events will be dropped so the user can self-diagnose.
     private func refreshInputPermissionIfNeeded() {
-        let trusted = AXIsProcessTrusted()
+        let trusted = CGPreflightPostEventAccess()
         if trusted != inputPermissionGranted {
             inputPermissionGranted = trusted
         }
         if !trusted && !hasLoggedPermissionWarning {
             hasLoggedPermissionWarning = true
-            NSLog("Custom: Accessibility permission missing — scroll/keyboard actions will do nothing. Grant it in System Settings > Privacy & Security > Accessibility.")
+            NSLog("Custom: input control permission missing — scroll/keyboard actions will do nothing.")
         }
     }
     private var hasLoggedPermissionWarning = false
@@ -321,7 +326,8 @@ class CustomModeEngine: ObservableObject {
             break
 
         case .scroll:
-            executeScroll(action.scrollDirection, magnitude: rotationDelta != 0 ? 3 : 10)
+            let unit: CGScrollEventUnit = action.scrollUnit == .pixels ? .pixel : .line
+            executeScroll(action.scrollDirection, magnitude: rotationDelta != 0 ? (unit == .pixel ? 1 : 3) : 10, unit: unit)
 
         case .keyboard:
             executeKeyboardShortcut(action.keyboardShortcut)
@@ -352,7 +358,7 @@ class CustomModeEngine: ObservableObject {
 
     // MARK: - Scroll
 
-    private func executeScroll(_ direction: ScrollDirection, magnitude: Int) {
+    private func executeScroll(_ direction: ScrollDirection, magnitude: Int, unit: CGScrollEventUnit) {
         var dx: Int32 = 0
         var dy: Int32 = 0
 
@@ -363,7 +369,7 @@ class CustomModeEngine: ObservableObject {
         case .right: dx = Int32(-magnitude)
         }
 
-        if let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) {
+        if let event = CGEvent(scrollWheelEvent2Source: nil, units: unit, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) {
             event.post(tap: .cgSessionEventTap)
         }
     }
